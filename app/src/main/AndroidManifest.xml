@@ -32,6 +32,12 @@
             android:name=".ui.home.CategoryActivity"
             android:exported="false" />
 
+        <!-- B1 核心功能：搜索筛选 -->
+        <activity
+            android:name=".ui.search.SearchActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+
         <!-- 强制技术点「权限」：FileProvider 安全共享拍照临时文件给相机应用 -->
         <provider
             android:name="androidx.core.content.FileProvider"

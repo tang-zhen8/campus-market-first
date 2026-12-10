@@ -40,6 +40,11 @@ dependencies {
     implementation(libs.androidx.constraintlayout)
     implementation(libs.androidx.recyclerview)
     implementation(libs.androidx.lifecycle.livedata)
+    // 异步与生命周期：ViewModel + 协程（最低复杂度标准第 4 条）
+    implementation(libs.androidx.lifecycle.viewmodel.ktx)
+    implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.fragment.ktx)
+    implementation(libs.kotlinx.coroutines.android)
     implementation(libs.androidx.swiperefreshlayout)
     // 网络层：Retrofit 负责请求云端商品数据（强制技术点「网络」）
     implementation(libs.retrofit)

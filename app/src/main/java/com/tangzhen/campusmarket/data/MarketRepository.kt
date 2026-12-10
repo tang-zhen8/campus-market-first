@@ -1,8 +1,6 @@
 package com.tangzhen.campusmarket.data
 
 import android.content.Context
-import android.os.Handler
-import android.os.Looper
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import com.tangzhen.campusmarket.data.cloud.CloudApi
@@ -17,9 +15,11 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
-import retrofit2.Call
-import retrofit2.Callback
-import retrofit2.Response
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * 数据仓库层（框架核心）
@@ -155,12 +155,15 @@ object MarketRepository {
     /** 云数据库商品 id 段（3000+），与内置(1~99)、本机发布(100+)、dummyjson(2000+)互不冲突 */
     private const val CLOUD_DB_ID_BASE = 3000L
 
+    /** 商品上传到云端的协程作用域（Application 级：页面关闭也应把上传任务跑完） */
+    private val uploadScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     /**
-     * 把发布的商品写入云端数据库（后台线程）。
+     * 把发布的商品写入云端数据库（协程后台执行）。
      * 压缩后的图片以 data URI 存在 image_url 字段，避免额外登录换取云存储凭证。
      */
     private fun uploadToCloud(item: Item) {
-        Thread {
+        uploadScope.launch {
             try {
                 CloudApi.insertItem(
                     CloudApi.CloudItemInsert(
@@ -174,56 +177,57 @@ object MarketRepository {
                         image_url = item.imageUrl,
                     )
                 )
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 // 云写入失败不影响本地发布（本地是第一位的，云端是同步增强）
             }
-        }.start()
+        }
     }
 
     /**
-     * 从云端数据库同步其他设备发布的商品，合并进列表（后台线程 → 主线程更新）。
-     * @param onResult 同步结果回调（成功与否 + 新增条数）
+     * 从云端数据库同步其他设备发布的商品，合并进列表（协程：IO 拉取 → 主线程更新）。
+     * suspend 挂起函数，由 MainViewModel 的 viewModelScope 调用，页面销毁时自动取消。
+     *
+     * @return 提示消息（成功条数 / 失败原因）
      */
-    fun syncFromCloud(onResult: (success: Boolean, message: String) -> Unit) {
-        Thread {
-            try {
-                val cloudItems = CloudApi.fetchItems()
-                Handler(Looper.getMainLooper()).post {
-                    // 保留云端商品上的用户操作状态（收藏/盯盘/留言）
-                    val oldStates = itemList.filter { it.id >= CLOUD_DB_ID_BASE }.associateBy { it.id }
-                    itemList.removeAll { it.id >= CLOUD_DB_ID_BASE }
-                    val mapped = cloudItems.map { c ->
-                        val fresh = Item(
-                            id = CLOUD_DB_ID_BASE + c.id,
-                            title = c.title,
-                            price = c.price,
-                            description = c.description,
-                            category = c.category.ifBlank { "其他" },
-                            sellerName = c.sellerName.ifBlank { "云端同学" },
-                            publishTime = c.createdAt.take(16).replace("T", " "),
-                            imageUrl = c.imageUrl,
-                            dealType = c.dealType.ifBlank { "出售" },
-                            location = c.location,
-                            isFromCloud = true,
-                            trustTags = listOf("本校学生认证", "云端同步"),
-                        )
-                        oldStates[fresh.id]?.let { old ->
-                            fresh.isFavorited = old.isFavorited
-                            fresh.isStarred = old.isStarred
-                            fresh.starredAt = old.starredAt
-                            fresh.comments.addAll(old.comments)
-                        }
-                        fresh
+    suspend fun syncFromCloud(): String = withContext(Dispatchers.IO) {
+        try {
+            val cloudItems = CloudApi.fetchItems()
+            val count = withContext(Dispatchers.Main) {
+                // 保留云端商品上的用户操作状态（收藏/盯盘/留言）
+                val oldStates = itemList.filter { it.id >= CLOUD_DB_ID_BASE }.associateBy { it.id }
+                itemList.removeAll { it.id >= CLOUD_DB_ID_BASE }
+                val mapped = cloudItems.map { c ->
+                    val fresh = Item(
+                        id = CLOUD_DB_ID_BASE + c.id,
+                        title = c.title,
+                        price = c.price,
+                        description = c.description,
+                        category = c.category.ifBlank { "其他" },
+                        sellerName = c.sellerName.ifBlank { "云端同学" },
+                        publishTime = c.createdAt.take(16).replace("T", " "),
+                        imageUrl = c.imageUrl,
+                        dealType = c.dealType.ifBlank { "出售" },
+                        location = c.location,
+                        isFromCloud = true,
+                        trustTags = listOf("本校学生认证", "云端同步"),
+                    )
+                    oldStates[fresh.id]?.let { old ->
+                        fresh.isFavorited = old.isFavorited
+                        fresh.isStarred = old.isStarred
+                        fresh.starredAt = old.starredAt
+                        fresh.comments.addAll(old.comments)
                     }
-                    // 云数据库商品插到列表最前，突出"多设备同步"效果
-                    itemList.addAll(0, mapped)
-                    notifyChanged()
-                    onResult(true, "云端同步成功，共享商品 ${mapped.size} 件")
+                    fresh
                 }
-            } catch (e: Exception) {
-                Handler(Looper.getMainLooper()).post { onResult(false, "云端同步失败：${e.message ?: "网络异常"}") }
+                // 云数据库商品插到列表最前，突出"多设备同步"效果
+                itemList.addAll(0, mapped)
+                notifyChanged()
+                mapped.size
             }
-        }.start()
+            "云端同步成功，共享商品 $count 件"
+        } catch (e: Exception) {
+            "云端同步失败：${e.message ?: "网络异常"}"
+        }
     }
 
     /** 收藏 / 取消收藏（必做功能：收藏） */
@@ -266,6 +270,43 @@ object MarketRepository {
     fun getLatestStarred(): Item? = getStarredItems().firstOrNull()
 
     // ==========================================================
+    // 搜索与筛选（B1 核心功能：搜索筛选）
+    // ==========================================================
+
+    /** 排序方式常量：默认（列表顺序）/ 价格从低到高 / 价格从高到低 */
+    const val SORT_DEFAULT = 0
+    const val SORT_PRICE_ASC = 1
+    const val SORT_PRICE_DESC = 2
+
+    /**
+     * 关键词搜索 + 交易类型筛选 + 价格排序（内存过滤，无网络开销）
+     *
+     * @param keyword  关键词，匹配标题 / 描述 / 分类，忽略大小写；空字符串表示不过滤
+     * @param dealType 交易类型：全部 / 出售 / 求购 / 交换
+     * @param sortBy   排序方式，见 SORT_* 常量
+     */
+    fun search(
+        keyword: String,
+        dealType: String = "全部",
+        sortBy: Int = SORT_DEFAULT,
+    ): List<Item> {
+        val kw = keyword.trim()
+        val filtered = itemList.filter { item ->
+            val matchKeyword = kw.isEmpty() ||
+                item.title.contains(kw, ignoreCase = true) ||
+                item.description.contains(kw, ignoreCase = true) ||
+                item.category.contains(kw, ignoreCase = true)
+            val matchType = dealType == "全部" || item.dealType == dealType
+            matchKeyword && matchType
+        }
+        return when (sortBy) {
+            SORT_PRICE_ASC -> filtered.sortedBy { it.price }
+            SORT_PRICE_DESC -> filtered.sortedByDescending { it.price }
+            else -> filtered
+        }
+    }
+
+    // ==========================================================
     // 云端数据流（强制技术点「网络」）：Retrofit 拉取 + 本地离线缓存
     // ==========================================================
 
@@ -303,47 +344,39 @@ object MarketRepository {
      *  - 成功：更新列表 + 覆盖本地缓存（断网后仍可浏览）
      *  - 失败：保留现有数据，并通过 callback 告知 UI 提示用户
      */
-    fun refreshFromNetwork(onResult: (success: Boolean, message: String) -> Unit) {
-        val ctx = appContext
-        if (ctx == null) {
-            onResult(false, "数据层尚未初始化")
-            return
-        }
+    suspend fun refreshFromNetwork(): String {
+        val ctx = appContext ?: return "数据层尚未初始化"
         if (!NetUtils.isOnline(ctx)) {
-            onResult(false, "当前无网络连接，已显示本地缓存")
-            return
+            return "当前无网络连接，已显示本地缓存"
         }
-
-        // limit=0 表示拉取云端全部商品，再由白名单 + 价格上限过滤出校园闲置
-        ApiClient.marketApi.getProducts(0).enqueue(object : Callback<ProductListResponse> {
-            override fun onResponse(
-                call: Call<ProductListResponse>,
-                response: Response<ProductListResponse>
-            ) {
-                val products = response.body()?.products.orEmpty()
+        return try {
+            // 1. 网络请求放在 IO 线程（limit=0 表示拉取云端全部商品）
+            val products = withContext(Dispatchers.IO) {
+                ApiClient.marketApi.getProducts(0).products.orEmpty()
+            }
+            // 2. 数据清洗 + 合并 + 通知 UI 回到主线程
+            withContext(Dispatchers.Main) {
                 val suitable = products
                     .filter { it.category in CAMPUS_CATEGORIES }
                     // 二手折价后再卡上限：学生转让的东西很少有超过几百块的
                     .filter { it.price * RATE_USD_CNY * USED_DISCOUNT <= MAX_CLOUD_PRICE_CNY }
                     .take(60)
-                if (response.isSuccessful && suitable.isNotEmpty()) {
+                if (suitable.isEmpty()) {
+                    "云端返回数据为空，已显示本地缓存"
+                } else {
                     // 创新点五：模拟市场行情——云端商品同步时可能降价，
                     // 本地盯盘中的商品卖家也可能主动降价（只降一次）
                     val drops = applyMarketFluctuation(suitable) + simulateLocalPriceDrops()
                     ItemCache.save(ctx, suitable)
                     replaceRemoteItems(suitable)
-                    onResult(true, "云端同步成功，已获取 ${suitable.size} 件商品")
                     // 盯盘中的商品降价了 → 系统通知提醒用户
                     PriceAlertNotifier.notifyDrops(ctx, drops)
-                } else {
-                    onResult(false, "云端返回异常（${response.code()}），已显示本地缓存")
+                    "云端同步成功，已获取 ${suitable.size} 件商品"
                 }
             }
-
-            override fun onFailure(call: Call<ProductListResponse>, t: Throwable) {
-                onResult(false, "网络请求失败（${t.javaClass.simpleName}），已显示本地缓存")
-            }
-        })
+        } catch (e: Exception) {
+            "网络请求失败（${e.javaClass.simpleName}），已显示本地缓存"
+        }
     }
 
     /** 降价信息（创新点五：盯盘降价提醒） */

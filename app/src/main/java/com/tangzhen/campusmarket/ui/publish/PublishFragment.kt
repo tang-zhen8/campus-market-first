@@ -11,11 +11,18 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.FileProvider
 import androidx.fragment.app.Fragment
+import androidx.fragment.app.activityViewModels
+import androidx.lifecycle.lifecycleScope
+import com.bumptech.glide.Glide
 import com.tangzhen.campusmarket.R
 import com.tangzhen.campusmarket.data.MarketRepository
-import com.tangzhen.campusmarket.databinding.FragmentPublishBinding
-import com.tangzhen.campusmarket.utils.ImageUtils
 import com.tangzhen.campusmarket.data.cloud.CloudApi
+import com.tangzhen.campusmarket.databinding.FragmentPublishBinding
+import com.tangzhen.campusmarket.ui.MainViewModel
+import com.tangzhen.campusmarket.utils.ImageUtils
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 
@@ -24,11 +31,19 @@ import java.io.File
  *
  * 创新点六「AI 拍照发布」：拍照/选图 → 图片压缩 → 云端大模型识别商品名与分类 → 自动填单，
  * 用户确认后发布，同时商品（含压缩图）写入云数据库（创新点「云存储」）。
+ *
+ * 异步处理（最低复杂度标准第 4 条）：
+ *  - 图片压缩、AI 识别都是耗时任务，放在 viewLifecycleOwner.lifecycleScope + Dispatchers.IO，
+ *    页面关闭自动取消，不会回调到已销毁的界面上；
+ *  - 发布动作交给 Activity 级 MainViewModel，与首页共用同一个实例。
  */
 class PublishFragment : Fragment() {
 
     private var _binding: FragmentPublishBinding? = null
     private val binding get() = _binding!!
+
+    /** 与首页共享的 ViewModel（发布 / 刷新都在这里统一调度协程） */
+    private val viewModel: MainViewModel by activityViewModels()
 
     /** 当前选中的商品图（压缩后的 data URI），发布时随商品一起上云 */
     private var imageDataUri: String = ""
@@ -91,61 +106,68 @@ class PublishFragment : Fragment() {
         binding.btnAiRecognize.setOnClickListener { startAiRecognize() }
 
         binding.btnPublish.setOnClickListener { publish() }
+
+        // 发布成功 / 失败提示统一来自 ViewModel 的一次性消息
+        viewModel.message.observe(viewLifecycleOwner) { msg ->
+            if (!msg.isNullOrBlank()) {
+                Toast.makeText(requireContext(), msg, Toast.LENGTH_SHORT).show()
+                viewModel.clearMessage()
+            }
+        }
     }
 
-    /** 图片已选好：压缩 → 预览 → 开放 AI 识别按钮 */
+    /** 图片已选好：压缩 → 预览 → 开放 AI 识别按钮（协程在 IO 线程压缩） */
     private fun onImageReady(uri: Uri) {
-        Thread {
-            val dataUri = ImageUtils.uriToCompressedDataUri(requireContext(), uri)
+        val appContext = requireContext().applicationContext
+        viewLifecycleOwner.lifecycleScope.launch {
+            val dataUri = withContext(Dispatchers.IO) {
+                ImageUtils.uriToCompressedDataUri(appContext, uri)
+            }
             if (dataUri.isEmpty()) {
-                activity?.runOnUiThread { Toast.makeText(requireContext(), "图片读取失败", Toast.LENGTH_SHORT).show() }
-                return@Thread
+                Toast.makeText(requireContext(), "图片读取失败", Toast.LENGTH_SHORT).show()
+                return@launch
             }
             imageDataUri = dataUri
-            activity?.runOnUiThread {
-                // 用压缩后的 data URI 直接预览（Glide 支持 data URI）
-                com.bumptech.glide.Glide.with(requireContext()).load(dataUri).into(binding.ivPreview)
-                binding.ivPreview.visibility = View.VISIBLE
-                binding.btnAiRecognize.isEnabled = true
-                binding.tvAiStatus.text = "照片已就绪，点下方按钮让 AI 自动填写"
-                binding.tvAiStatus.setTextColor(resolveColor(R.color.primary))
-            }
-        }.start()
+            // 用压缩后的 data URI 直接预览（Glide 支持 data URI）
+            Glide.with(requireContext()).load(dataUri).into(binding.ivPreview)
+            binding.ivPreview.visibility = View.VISIBLE
+            binding.btnAiRecognize.isEnabled = true
+            binding.tvAiStatus.text = "照片已就绪，点下方按钮让 AI 自动填写"
+            binding.tvAiStatus.setTextColor(resolveColor(R.color.primary))
+        }
     }
 
-    /** 调用云端大模型识别图片，自动填入标题与分类 */
+    /** 调用云端大模型识别图片，自动填入标题与分类（协程在 IO 线程请求） */
     private fun startAiRecognize() {
         if (imageDataUri.isBlank()) return
         binding.btnAiRecognize.isEnabled = false
         binding.tvAiStatus.text = "AI 正在看图识别，请稍候…"
         val hint = binding.etDescription.text.toString().trim()
 
-        Thread {
+        viewLifecycleOwner.lifecycleScope.launch {
             try {
-                val raw = CloudApi.recognizeItem(imageDataUri, hint)
+                val raw = withContext(Dispatchers.IO) {
+                    CloudApi.recognizeItem(imageDataUri, hint)
+                }
                 val (title, category) = parseAiResult(raw)
-                activity?.runOnUiThread {
-                    if (title.isNotBlank()) {
-                        binding.etTitle.setText(title)
-                        binding.tilTitle.error = null
-                    }
-                    if (category in MarketRepository.CATEGORIES) {
-                        binding.spinnerCategory.setText(category, false)
-                    }
-                    binding.tvAiStatus.text = if (title.isNotBlank())
-                        "✓ AI 已填好标题和分类，确认无误即可发布"
-                    else
-                        "AI 没能识别出来，请手动填写标题"
-                    binding.btnAiRecognize.isEnabled = true
-                    Toast.makeText(requireContext(), "AI 识别完成", Toast.LENGTH_SHORT).show()
+                if (title.isNotBlank()) {
+                    binding.etTitle.setText(title)
+                    binding.tilTitle.error = null
                 }
+                if (category in MarketRepository.CATEGORIES) {
+                    binding.spinnerCategory.setText(category, false)
+                }
+                binding.tvAiStatus.text = if (title.isNotBlank())
+                    "✓ AI 已填好标题和分类，确认无误即可发布"
+                else
+                    "AI 没能识别出来，请手动填写标题"
+                binding.btnAiRecognize.isEnabled = true
+                Toast.makeText(requireContext(), "AI 识别完成", Toast.LENGTH_SHORT).show()
             } catch (e: Exception) {
-                activity?.runOnUiThread {
-                    binding.tvAiStatus.text = "AI 识别失败：${e.message ?: "网络异常"}，可手动填写"
-                    binding.btnAiRecognize.isEnabled = true
-                }
+                binding.tvAiStatus.text = "AI 识别失败：${e.message ?: "网络异常"}，可手动填写"
+                binding.btnAiRecognize.isEnabled = true
             }
-        }.start()
+        }
     }
 
     /** 从模型输出中解析出 title / category（兼容 ```json``` 包裹与多余文字） */
@@ -194,8 +216,8 @@ class PublishFragment : Fragment() {
         }
         binding.tilPrice.error = null
 
-        MarketRepository.addItem(title, price, description, category, dealType, location, imageDataUri)
-        Toast.makeText(requireContext(), "发布成功，已同步到云端", Toast.LENGTH_SHORT).show()
+        // 发布交给 ViewModel：协程里加入列表 + 后台上传云端，成功后回一条提示
+        viewModel.publish(title, price, description, category, dealType, location, imageDataUri)
         clearForm()
     }
 

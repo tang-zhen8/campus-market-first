@@ -8,22 +8,31 @@ import android.view.ViewGroup
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
+import androidx.fragment.app.activityViewModels
 import androidx.recyclerview.widget.GridLayoutManager
 import com.tangzhen.campusmarket.R
 import com.tangzhen.campusmarket.data.MarketRepository
 import com.tangzhen.campusmarket.databinding.FragmentHomeBinding
+import com.tangzhen.campusmarket.ui.MainViewModel
+import com.tangzhen.campusmarket.ui.search.SearchActivity
 
 /**
  * 首页：分类宫格（第一级）
  *
- * 打开 App 先看到六个分类卡片（教材书籍 / 数码产品 / 生活电器 / 运动器材 /
- * 衣物用品 / 其他），点进分类后才是具体的商品列表（CategoryActivity）。
+ * 打开 App 先看到搜索入口和六个分类卡片（教材书籍 / 数码产品 / 生活电器 /
+ * 运动器材 / 衣物用品 / 其他），点进分类后才是具体的商品列表（CategoryActivity）。
+ *
+ * 数据与刷新全部交给 MainViewModel：协程在 viewModelScope 里跑，
+ * Fragment 只负责观察状态和转发用户操作。
  */
 class HomeFragment : Fragment() {
 
     private var _binding: FragmentHomeBinding? = null
     private val binding get() = _binding!!
     private lateinit var adapter: CategoryAdapter
+
+    /** Activity 级 ViewModel：和发布页共享同一个实例，发布后首页能立刻收到提示 */
+    private val viewModel: MainViewModel by activityViewModels()
 
     /** 六个分类与对应的配图（与 MarketRepository.CATEGORIES 保持一致） */
     private val categoryIcons = mapOf(
@@ -53,16 +62,19 @@ class HomeFragment : Fragment() {
         binding.recyclerView.adapter = adapter
         binding.recyclerView.itemAnimator = null
 
+        // B1 核心功能：点击搜索框进入搜索页
+        binding.searchEntry.setOnClickListener {
+            startActivity(Intent(requireContext(), SearchActivity::class.java))
+        }
+
         binding.swipeRefresh.setColorSchemeColors(
             ContextCompat.getColor(requireContext(), R.color.primary)
         )
-        // 强制技术点「网络」：下拉刷新向云端发起真实 HTTP 请求
-        binding.swipeRefresh.setOnRefreshListener {
-            loadFromCloud()
-        }
+        // 下拉刷新：交给 ViewModel 的协程去请求网络
+        binding.swipeRefresh.setOnRefreshListener { viewModel.refreshAll() }
 
-        // 观察仓库数据，统计每个分类的在售件数（LiveData 单向数据流）
-        MarketRepository.items.observe(viewLifecycleOwner) { list ->
+        // 观察分类数据，统计每个分类的在售件数（LiveData 单向数据流）
+        viewModel.items.observe(viewLifecycleOwner) { list ->
             val uiList = categoryIcons.map { (name, icon) ->
                 CategoryUi(name, icon, list.count { it.category == name })
             }
@@ -71,32 +83,22 @@ class HomeFragment : Fragment() {
                 if (list.isEmpty()) View.VISIBLE else View.GONE
         }
 
+        // 刷新状态由 ViewModel 控制（旋转屏幕 / 切页后状态不会错乱）
+        viewModel.refreshing.observe(viewLifecycleOwner) { refreshing ->
+            binding.swipeRefresh.isRefreshing = refreshing
+        }
+
+        // 一次性提示（网络失败 / 同步结果），弹完立即消费掉
+        viewModel.message.observe(viewLifecycleOwner) { msg ->
+            if (!msg.isNullOrBlank()) {
+                Toast.makeText(requireContext(), msg, Toast.LENGTH_SHORT).show()
+                viewModel.clearMessage()
+            }
+        }
+
         // 首次进入：云端商品缓存为空时静默触发一次网络请求
         if (!MarketRepository.hasCloudData()) {
-            binding.swipeRefresh.isRefreshing = true
-            loadFromCloud()
-        }
-    }
-
-    /**
-     * 请求云端：同时刷新两个数据源
-     *  1. dummyjson 公开商品库（强制技术点「网络」）
-     *  2. WorkBuddy 云数据库共享商品池（强制技术点「云存储」，多设备同步）
-     * 两路都返回后统一收起刷新动画。
-     */
-    private fun loadFromCloud() {
-        var done = 0
-        val finish = {
-            done++
-            if (done >= 2 && _binding != null) binding.swipeRefresh.isRefreshing = false
-        }
-        MarketRepository.refreshFromNetwork { _, message ->
-            if (_binding != null) Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show()
-            finish()
-        }
-        MarketRepository.syncFromCloud { _, message ->
-            if (_binding != null) Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show()
-            finish()
+            viewModel.refreshAll()
         }
     }
 
