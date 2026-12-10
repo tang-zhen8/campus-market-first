@@ -10,3 +10,7 @@
 .cxx
 
 gradle/gradle-daemon-jvm.properties
+
+# Gradle 备用构建目录（避开文件占用时使用）
+/build_v2
+/app/build_v2

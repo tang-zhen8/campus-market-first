@@ -78,12 +78,25 @@ class HomeFragment : Fragment() {
         }
     }
 
-    /** 请求云端商品列表；失败时提示并保留本地缓存数据 */
+    /**
+     * 请求云端：同时刷新两个数据源
+     *  1. dummyjson 公开商品库（强制技术点「网络」）
+     *  2. WorkBuddy 云数据库共享商品池（强制技术点「云存储」，多设备同步）
+     * 两路都返回后统一收起刷新动画。
+     */
     private fun loadFromCloud() {
-        MarketRepository.refreshFromNetwork { success, message ->
-            if (_binding == null) return@refreshFromNetwork
-            binding.swipeRefresh.isRefreshing = false
-            Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show()
+        var done = 0
+        val finish = {
+            done++
+            if (done >= 2 && _binding != null) binding.swipeRefresh.isRefreshing = false
+        }
+        MarketRepository.refreshFromNetwork { _, message ->
+            if (_binding != null) Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show()
+            finish()
+        }
+        MarketRepository.syncFromCloud { _, message ->
+            if (_binding != null) Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show()
+            finish()
         }
     }
 

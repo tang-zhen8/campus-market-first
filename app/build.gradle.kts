@@ -46,4 +46,6 @@ dependencies {
     implementation(libs.retrofit.converter.gson)
     // 图片处理：Glide 负责网络图片的下载、缓存与圆角展示（强制技术点「图片处理」）
     implementation(libs.glide)
+    // 云服务：OkHttp 直连云端 REST 数据面（云数据库 + 云端大模型，强制技术点「云存储」）
+    implementation(libs.okhttp)
 }

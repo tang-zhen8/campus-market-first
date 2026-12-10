@@ -1,8 +1,11 @@
 package com.tangzhen.campusmarket.data
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
+import com.tangzhen.campusmarket.data.cloud.CloudApi
 import com.tangzhen.campusmarket.data.remote.ApiClient
 import com.tangzhen.campusmarket.data.remote.ProductDto
 import com.tangzhen.campusmarket.data.remote.ProductListResponse
@@ -128,6 +131,7 @@ object MarketRepository {
         category: String,
         dealType: String = "出售",
         location: String = "",
+        imageDataUri: String = "",
     ) {
         val item = Item(
             id = nextId++,
@@ -139,9 +143,87 @@ object MarketRepository {
             publishTime = now(),
             dealType = dealType,
             location = location,
+            imageUrl = imageDataUri,
         )
         itemList.add(0, item)
         notifyChanged()
+        // 强制技术点「云存储」：发布的同时把商品（含压缩图片）写入云端数据库，
+        // 其他设备 / 重新安装后都能从云端同步回来，实现多设备共享商品池。
+        uploadToCloud(item)
+    }
+
+    /** 云数据库商品 id 段（3000+），与内置(1~99)、本机发布(100+)、dummyjson(2000+)互不冲突 */
+    private const val CLOUD_DB_ID_BASE = 3000L
+
+    /**
+     * 把发布的商品写入云端数据库（后台线程）。
+     * 压缩后的图片以 data URI 存在 image_url 字段，避免额外登录换取云存储凭证。
+     */
+    private fun uploadToCloud(item: Item) {
+        Thread {
+            try {
+                CloudApi.insertItem(
+                    CloudApi.CloudItemInsert(
+                        title = item.title,
+                        price = item.price,
+                        description = item.description,
+                        category = item.category,
+                        deal_type = item.dealType,
+                        location = item.location,
+                        seller_name = item.sellerName,
+                        image_url = item.imageUrl,
+                    )
+                )
+            } catch (e: Exception) {
+                // 云写入失败不影响本地发布（本地是第一位的，云端是同步增强）
+            }
+        }.start()
+    }
+
+    /**
+     * 从云端数据库同步其他设备发布的商品，合并进列表（后台线程 → 主线程更新）。
+     * @param onResult 同步结果回调（成功与否 + 新增条数）
+     */
+    fun syncFromCloud(onResult: (success: Boolean, message: String) -> Unit) {
+        Thread {
+            try {
+                val cloudItems = CloudApi.fetchItems()
+                Handler(Looper.getMainLooper()).post {
+                    // 保留云端商品上的用户操作状态（收藏/盯盘/留言）
+                    val oldStates = itemList.filter { it.id >= CLOUD_DB_ID_BASE }.associateBy { it.id }
+                    itemList.removeAll { it.id >= CLOUD_DB_ID_BASE }
+                    val mapped = cloudItems.map { c ->
+                        val fresh = Item(
+                            id = CLOUD_DB_ID_BASE + c.id,
+                            title = c.title,
+                            price = c.price,
+                            description = c.description,
+                            category = c.category.ifBlank { "其他" },
+                            sellerName = c.sellerName.ifBlank { "云端同学" },
+                            publishTime = c.createdAt.take(16).replace("T", " "),
+                            imageUrl = c.imageUrl,
+                            dealType = c.dealType.ifBlank { "出售" },
+                            location = c.location,
+                            isFromCloud = true,
+                            trustTags = listOf("本校学生认证", "云端同步"),
+                        )
+                        oldStates[fresh.id]?.let { old ->
+                            fresh.isFavorited = old.isFavorited
+                            fresh.isStarred = old.isStarred
+                            fresh.starredAt = old.starredAt
+                            fresh.comments.addAll(old.comments)
+                        }
+                        fresh
+                    }
+                    // 云数据库商品插到列表最前，突出"多设备同步"效果
+                    itemList.addAll(0, mapped)
+                    notifyChanged()
+                    onResult(true, "云端同步成功，共享商品 ${mapped.size} 件")
+                }
+            } catch (e: Exception) {
+                Handler(Looper.getMainLooper()).post { onResult(false, "云端同步失败：${e.message ?: "网络异常"}") }
+            }
+        }.start()
     }
 
     /** 收藏 / 取消收藏（必做功能：收藏） */
@@ -285,11 +367,13 @@ object MarketRepository {
         val oldById = itemList.filter { it.isFromCloud }.associateBy { it.id }
         val drops = mutableListOf<PriceDrop>()
         products.forEach { dto ->
+            // Gson 反序列化会把 discount 初始化为 0.0（不走 Kotlin 默认值），先归一为 1.0 再算
+            if (dto.discount <= 0) dto.discount = 1.0
             val old = oldById[REMOTE_ID_BASE + dto.id] ?: return@forEach
             val basePrice = (dto.price * RATE_USD_CNY * USED_DISCOUNT).roundToInt().toDouble()
-            if (old.price < basePrice - 0.5) {
-                // 上次已经降价过：沿用低价，不再回升
-                dto.discount = old.price / basePrice
+            if (old.price > 0 && old.price < basePrice - 0.5) {
+                // 上次已经降价过：沿用低价，不再回升（折扣系数下限 0.5，防止异常值把价格算成 0）
+                dto.discount = (old.price / basePrice).coerceIn(0.5, 1.0)
             } else if (kotlin.random.Random.nextDouble() < DROP_PROBABILITY) {
                 val factor = 0.85 + kotlin.random.Random.nextDouble() * 0.10
                 dto.discount = factor
@@ -396,7 +480,10 @@ object MarketRepository {
         // 标题不在映射表里时退回品类名库
         title = displayTitle(this),
         // dummyjson 价格为美元：按汇率折算 → 二手折价 → 市场行情降价系数
-        price = (price * RATE_USD_CNY * USED_DISCOUNT * discount).roundToInt().toDouble(),
+        // 注意：Gson 反序列化不调用构造器，discount 的 Kotlin 默认值(1.0)可能不生效而落到 0.0，
+        // 这里显式兜底，避免价格被算成 ¥0
+        price = (price * RATE_USD_CNY * USED_DISCOUNT * (if (discount > 0) discount else 1.0))
+            .roundToInt().toDouble(),
         // 描述按学生发二手帖的口吻生成，详情页仍可查看云端数据源原文
         description = "自用闲置转让，${cloudCondition(id.toLong())}，校内可当面交易，" +
             "可送到宿舍楼下，可小刀，介意勿拍。",

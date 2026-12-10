@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- 拍照临时图片放在 app 私有 cache 目录，通过 FileProvider 安全共享给相机应用 -->
+    <cache-path
+        name="camera_photos"
+        path="camera/" />
+</paths>
