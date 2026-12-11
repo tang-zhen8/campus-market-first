@@ -10,7 +10,7 @@ import com.tangzhen.campusmarket.R
 import com.tangzhen.campusmarket.data.MarketRepository
 import com.tangzhen.campusmarket.databinding.ActivityItemDetailBinding
 import com.tangzhen.campusmarket.utils.ItemImages
-import java.util.Locale
+import com.tangzhen.campusmarket.utils.Money
 
 /**
  * 商品详情页：展示信息 + 收藏 + 留言（两个必做功能都在这里）
@@ -66,7 +66,7 @@ class ItemDetailActivity : AppCompatActivity() {
     private fun render() {
         val item = MarketRepository.getItemById(itemId) ?: return
         binding.tvTitle.text = item.title
-        binding.tvPrice.text = String.format(Locale.CHINA, "¥%.2f", item.price)
+        binding.tvPrice.text = Money.format(item.price)
         binding.tvCategory.text = item.category
         binding.tvTrust.text = item.trustTags.joinToString(" · ")
         binding.tvSeller.text = "卖家：${item.sellerName}"

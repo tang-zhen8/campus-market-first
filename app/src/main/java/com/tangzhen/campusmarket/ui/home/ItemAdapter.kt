@@ -10,7 +10,7 @@ import com.tangzhen.campusmarket.R
 import com.tangzhen.campusmarket.databinding.ItemProductBinding
 import com.tangzhen.campusmarket.model.Item
 import com.tangzhen.campusmarket.utils.ItemImages
-import java.util.Locale
+import com.tangzhen.campusmarket.utils.Money
 
 /**
  * 商品列表适配器：DiffUtil 只刷新变化的卡片，避免闪烁
@@ -40,7 +40,7 @@ class ItemAdapter(
 
         fun bind(item: Item, onItemClick: (Item) -> Unit) {
             binding.tvTitle.text = item.title
-            binding.tvPrice.text = String.format(Locale.CHINA, "¥%.2f", item.price)
+            binding.tvPrice.text = Money.format(item.price)
             binding.tvDescription.text = item.description
             binding.tvCategory.text = item.category
             // 创新点四：求购 / 交换角标（出售是默认类型不显示）

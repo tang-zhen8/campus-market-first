@@ -10,7 +10,6 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.tangzhen.campusmarket.R
 import com.tangzhen.campusmarket.data.MarketRepository
-import java.util.Locale
 
 /**
  * 盯盘降价提醒（创新点：让"盯盘"从静态展示变成真正的监控）
@@ -46,7 +45,7 @@ object PriceAlertNotifier {
         val starred = drops.filter { it.isStarred }
         if (starred.isEmpty()) return
 
-        val money = { v: Double -> String.format(Locale.CHINA, "¥%.2f", v) }
+        val money = { v: Double -> Money.format(v) }
         val lines = starred.joinToString("\n") { drop ->
             "${drop.title}  ${money(drop.oldPrice)} → ${money(drop.newPrice)}"
         }

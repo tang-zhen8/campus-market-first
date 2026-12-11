@@ -56,7 +56,6 @@ object MarketRepository {
             id = 3, title = "蓝牙机械键盘 87键 红轴",
             price = 89.0, description = "编程写作业都很舒服，换了客制化键盘所以出掉。",
             category = "数码产品", sellerName = "张同学", publishTime = "11-04 09:12",
-            isStarred = true,  // 预置盯盘数据，方便演示桌面小组件
             trustTags = listOf("本校学生认证", "同栋宿舍楼"),
         ),
         Item(
@@ -122,6 +121,17 @@ object MarketRepository {
     fun refresh() = notifyChanged()
 
     fun getItemById(id: Long): Item? = itemList.find { it.id == id }
+
+    /**
+     * 冷启动兜底：从桌面小组件点进某件商品时，内存列表可能还没加载到它
+     * （典型是云端商品 —— 本地缓存只存网络商品）。用小组件快照补一条，
+     * 保证详情页能正常渲染；之后云端同步若带回同 id 商品，会自动覆盖并保留用户状态。
+     */
+    fun injectSnapshotItem(item: Item) {
+        if (itemList.any { it.id == item.id }) return
+        itemList.add(0, item)
+        notifyChanged()
+    }
 
     /** 发布商品（发布页）：支持交易类型（出售/求购/交换）与预设交易地点 */
     fun addItem(
@@ -234,6 +244,7 @@ object MarketRepository {
     fun toggleFavorite(itemId: Long): Boolean? {
         val item = getItemById(itemId) ?: return null
         item.isFavorited = !item.isFavorited
+        persistUserState()
         notifyChanged()
         return item.isFavorited
     }
@@ -258,8 +269,59 @@ object MarketRepository {
         item.isStarred = !item.isStarred
         // 记录盯盘时间：最近盯盘的排在小组件最前面
         item.starredAt = if (item.isStarred) System.currentTimeMillis() else 0L
+        persistUserState()
         notifyChanged()
         return item.isStarred
+    }
+
+    // ==========================================================
+    // 用户操作持久化（收藏 / 盯盘）
+    //
+    // 这两个状态是"用户自己的选择"，重启 App 后必须还在；
+    // 同时也是桌面小组件的数据来源，本地持久化后小组件与 App 内状态才不会打架。
+    // ==========================================================
+
+    private const val PREFS_USER_STATE = "user_item_state"
+    private const val KEY_STARRED_STATE = "starred"
+    private const val KEY_FAVORITE_STATE = "favorited"
+
+    /** 把当前收藏 / 盯盘写入 SharedPreferences（格式：id:时间戳|id:时间戳） */
+    private fun persistUserState() {
+        val ctx = appContext ?: return
+        val starred = itemList.filter { it.isStarred }
+            .joinToString("|") { "${it.id}:${it.starredAt}" }
+        val favorited = itemList.filter { it.isFavorited }
+            .joinToString("|") { it.id.toString() }
+        ctx.getSharedPreferences(PREFS_USER_STATE, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_STARRED_STATE, starred)
+            .putString(KEY_FAVORITE_STATE, favorited)
+            .apply()
+    }
+
+    /** 启动时恢复收藏 / 盯盘状态（只改字段，不触发通知，由调用方统一刷新） */
+    private fun restoreUserState() {
+        val ctx = appContext ?: return
+        val prefs = ctx.getSharedPreferences(PREFS_USER_STATE, Context.MODE_PRIVATE)
+
+        prefs.getString(KEY_STARRED_STATE, null)
+            ?.takeIf { it.isNotBlank() }
+            ?.split("|")
+            ?.forEach { entry ->
+                val id = entry.substringBefore(":").toLongOrNull() ?: return@forEach
+                val at = entry.substringAfter(":", "0").toLongOrNull() ?: 0L
+                getItemById(id)?.let {
+                    it.isStarred = true
+                    it.starredAt = at
+                }
+            }
+
+        prefs.getString(KEY_FAVORITE_STATE, null)
+            ?.takeIf { it.isNotBlank() }
+            ?.split("|")
+            ?.forEach { entry ->
+                entry.toLongOrNull()?.let { id -> getItemById(id)?.isFavorited = true }
+            }
     }
 
     /** 所有盯盘商品，按"最近盯盘"倒序（桌面小组件按此顺序展示） */
@@ -328,6 +390,10 @@ object MarketRepository {
             // 无缓存也要发一次初始数据，避免首页短暂空白
             notifyChanged()
         }
+        // 恢复上次的收藏 / 盯盘状态：这两个是用户的选择，重启后必须还在，
+        // 也保证桌面小组件展示的内容与 App 内状态一致
+        restoreUserState()
+        notifyChanged()
     }
 
     /** 当前是否已经有云端商品（首页判断要不要静默触发首次网络请求） */
