@@ -1,11 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  桌面盯盘小组件配置（伴生模块 P1）
+  · targetCell 4×2：默认占 4 列 2 行，信息量刚好放下 3 条盯盘商品
+  · resizeMode：允许用户横竖双向拖动改尺寸，由 onAppWidgetOptionsChanged 自适应行数
+  · minResize：最小可缩到 4×1，保证至少还能显示一条
+  · previewLayout / previewImage：让选择器里能看到真实样式，而不是空白方框
+  · updatePeriodMillis 取系统允许的最小值 30 分钟，配合 App 内数据变更主动刷新
+-->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
-    android:minWidth="250dp"
-    android:minHeight="120dp"
-    android:targetCellWidth="4"
-    android:targetCellHeight="2"
-    android:updatePeriodMillis="1800000"
+    android:description="@string/widget_description"
     android:initialLayout="@layout/widget_starred"
+    android:minHeight="120dp"
+    android:minResizeHeight="70dp"
+    android:minResizeWidth="180dp"
+    android:minWidth="250dp"
+    android:previewImage="@drawable/widget_preview"
+    android:previewLayout="@layout/widget_starred_preview"
     android:resizeMode="horizontal|vertical"
-    android:widgetCategory="home_screen"
-    android:description="@string/widget_description" />
+    android:targetCellHeight="2"
+    android:targetCellWidth="4"
+    android:updatePeriodMillis="1800000"
+    android:widgetCategory="home_screen" />

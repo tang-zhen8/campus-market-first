@@ -1,6 +1,7 @@
 package com.tangzhen.campusmarket
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -11,6 +12,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.fragment.app.Fragment
 import com.tangzhen.campusmarket.data.MarketRepository
 import com.tangzhen.campusmarket.databinding.ActivityMainBinding
+import com.tangzhen.campusmarket.ui.detail.ItemDetailActivity
 import com.tangzhen.campusmarket.ui.home.HomeFragment
 import com.tangzhen.campusmarket.ui.message.MessageFragment
 import com.tangzhen.campusmarket.ui.mine.MineFragment
@@ -29,6 +31,15 @@ import com.tangzhen.campusmarket.widget.StarredWidgetProvider
  *  model/      数据模型层
  */
 class MainActivity : AppCompatActivity() {
+
+    companion object {
+        /**
+         * 桌面小组件点击某条商品时带过来的商品 id。
+         * 不直接拉起详情页而先经过 MainActivity：主界面会初始化数据仓库，
+         * 避免 App 进程被系统回收后，详情页拿不到数据而直接关闭。
+         */
+        const val EXTRA_OPEN_ITEM_ID = "open_item_id"
+    }
 
     private lateinit var binding: ActivityMainBinding
 
@@ -63,11 +74,15 @@ class MainActivity : AppCompatActivity() {
         MarketRepository.onDataChanged = {
             StarredWidgetProvider.pushUpdate(applicationContext)
         }
-        StarredWidgetProvider.refreshAll(applicationContext)
+        // 启动时按仓库真实状态重建快照：避免上次残留的盯盘内容与当前状态不一致
+        StarredWidgetProvider.pushUpdate(applicationContext)
 
         if (savedInstanceState == null) {
             switchTo(HomeFragment(), "首页")
         }
+
+        // 3. 若本次是从桌面小组件点某条商品进来的，初始化完仓库后直达该商品详情
+        handleOpenItem(intent)
 
         binding.bottomNav.setOnItemSelectedListener { item ->
             when (item.itemId) {
@@ -78,6 +93,40 @@ class MainActivity : AppCompatActivity() {
             }
             true
         }
+    }
+
+    /** 已经在主界面时再次点桌面小组件，会走到这里而不是重新创建 Activity */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleOpenItem(intent)
+    }
+
+    /**
+     * 处理"从桌面小组件点进某件商品"。
+     * 三种情况都兜住：
+     *  1. 商品还在内存列表里 → 直接打开；
+     *  2. 进程被杀后列表里没有（尤其云端商品）→ 用小组件快照的数据临时补一条；
+     *  3. 快照里也找不到 → 给提示，而不是让详情页闪一下就关闭。
+     */
+    private fun handleOpenItem(intent: Intent?) {
+        val raw = intent ?: return
+        val itemId = raw.getLongExtra(EXTRA_OPEN_ITEM_ID, -1L)
+        if (itemId <= 0L) return
+        // 消费掉这个指令，避免屏幕旋转等重建场景重复打开详情页
+        raw.removeExtra(EXTRA_OPEN_ITEM_ID)
+
+        val item = MarketRepository.getItemById(itemId)
+            ?: StarredWidgetProvider.snapshotItemFor(this, itemId)
+        if (item == null) {
+            Toast.makeText(this, "这件商品已经不在了，看看其他闲置吧", Toast.LENGTH_SHORT).show()
+            return
+        }
+        MarketRepository.injectSnapshotItem(item)
+        startActivity(
+            Intent(this, ItemDetailActivity::class.java)
+                .putExtra(ItemDetailActivity.EXTRA_ITEM_ID, itemId)
+        )
     }
 
     private fun switchTo(fragment: Fragment, title: String) {

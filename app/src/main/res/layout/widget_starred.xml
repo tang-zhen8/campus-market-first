@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   桌面盯盘小组件（伴生模块 P1）
-  最多同时展示 3 件盯盘商品，按"最近盯盘"倒序，随 App 内数据变化自动刷新
+  最多同时展示 3 件盯盘商品，按"最近盯盘"倒序，随 App 内数据变化自动刷新；
+  实际显示几行由 StarredWidgetProvider 按当前尺寸决定。
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widgetRoot"
@@ -32,7 +33,10 @@
             android:id="@+id/tvWidgetCount"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="@string/widget_hint"
+            android:paddingStart="6dp"
+            android:paddingTop="2dp"
+            android:paddingEnd="2dp"
+            android:paddingBottom="2dp"
             android:textColor="#7C8794"
             android:textSize="11sp" />
     </LinearLayout>
@@ -128,13 +132,34 @@
             android:textStyle="bold" />
     </LinearLayout>
 
-    <!-- 空状态 -->
-    <TextView
-        android:id="@+id/tvWidgetEmpty"
+    <!-- 空状态：给明确的两步引导，而不是一句"暂无数据" -->
+    <LinearLayout
+        android:id="@+id/layoutEmpty"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:text="@string/widget_empty"
-        android:textColor="#7C8794"
-        android:textSize="13sp" />
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/tvWidgetEmptyTitle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/widget_empty_title"
+            android:textColor="#3A434D"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tvWidgetEmptyHint"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:gravity="center"
+            android:lineSpacingExtra="3dp"
+            android:text="@string/widget_empty_hint"
+            android:textColor="#7C8794"
+            android:textSize="12sp" />
+    </LinearLayout>
 </LinearLayout>
