@@ -24,9 +24,24 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
             android:text="@string/widget_header"
             android:textColor="#4C89BE"
             android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <!-- 伴生模块 P1「一键快捷入口」：桌面上一步直达发布页 -->
+        <TextView
+            android:id="@+id/btnWidgetPublish"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="5dp"
+            android:background="@drawable/bg_widget_publish"
+            android:contentDescription="@string/widget_publish_desc"
+            android:text="@string/widget_publish"
+            android:textColor="#FFFFFF"
+            android:textSize="11sp"
             android:textStyle="bold" />
 
         <TextView

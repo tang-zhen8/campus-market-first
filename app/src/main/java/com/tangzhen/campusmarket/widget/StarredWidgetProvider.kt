@@ -35,7 +35,8 @@ import org.json.JSONObject
  * · 快照里保留完整商品信息（含 id / 描述 / 分类），
  *   点击任意一行可直达该商品详情，且 App 进程被杀后依然能打开；
  * · 按实际尺寸决定显示 1~3 行，用户把小组件缩到 1 格高时不会出现内容被裁；
- * · 空态给出明确引导文案，而不是一句干巴巴的"暂无数据"。
+ * · 空态给出明确引导文案，而不是一句干巴巴的"暂无数据"；
+ * · 标题栏常驻「＋ 发布」按钮，对应伴生模块 P1 要求的"一键快捷入口"。
  */
 class StarredWidgetProvider : AppWidgetProvider() {
 
@@ -230,6 +231,18 @@ class StarredWidgetProvider : AppWidgetProvider() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        // 伴生模块 P1「一键快捷入口」：桌面上一步进发布页，不用先打开 App 再点导航
+        val publishIntent = PendingIntent.getActivity(
+            context, 2,
+            Intent(context, MainActivity::class.java).apply {
+                putExtra(MainActivity.EXTRA_OPEN_PUBLISH, true)
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
         val rowIds = listOf(
             Triple(R.id.row1, R.id.tvTitle1, R.id.tvPrice1),
             Triple(R.id.row2, R.id.tvTitle2, R.id.tvPrice2),
@@ -274,6 +287,7 @@ class StarredWidgetProvider : AppWidgetProvider() {
             views.setViewVisibility(R.id.layoutEmpty, if (empty) View.VISIBLE else View.GONE)
 
             views.setOnClickPendingIntent(R.id.widgetRoot, openAppIntent)
+            views.setOnClickPendingIntent(R.id.btnWidgetPublish, publishIntent)
             // 点计数区手动刷新（系统 30 分钟一次，用户也可能想立刻看到最新价）
             views.setOnClickPendingIntent(R.id.tvWidgetCount, refreshIntent)
             manager.updateAppWidget(id, views)

@@ -39,6 +39,13 @@ class MainActivity : AppCompatActivity() {
          * 避免 App 进程被系统回收后，详情页拿不到数据而直接关闭。
          */
         const val EXTRA_OPEN_ITEM_ID = "open_item_id"
+
+        /**
+         * 桌面小组件「＋ 发布」按钮带过来的指令。
+         * 不直接拉起发布 Activity，因为这个项目是单 Activity 架构：
+         * 先经过这里初始化仓库，再切到发布 Fragment 并同步底部导航选中态。
+         */
+        const val EXTRA_OPEN_PUBLISH = "open_publish"
     }
 
     private lateinit var binding: ActivityMainBinding
@@ -81,8 +88,10 @@ class MainActivity : AppCompatActivity() {
             switchTo(HomeFragment(), "首页")
         }
 
-        // 3. 若本次是从桌面小组件点某条商品进来的，初始化完仓库后直达该商品详情
-        handleOpenItem(intent)
+        // 3. 响应桌面小组件的两类快捷入口：点商品进详情 / 点「＋ 发布」进发布页
+        if (!handleOpenItem(intent)) {
+            handleOpenPublish(intent)
+        }
 
         binding.bottomNav.setOnItemSelectedListener { item ->
             when (item.itemId) {
@@ -99,7 +108,9 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleOpenItem(intent)
+        if (!handleOpenItem(intent)) {
+            handleOpenPublish(intent)
+        }
     }
 
     /**
@@ -109,10 +120,10 @@ class MainActivity : AppCompatActivity() {
      *  2. 进程被杀后列表里没有（尤其云端商品）→ 用小组件快照的数据临时补一条；
      *  3. 快照里也找不到 → 给提示，而不是让详情页闪一下就关闭。
      */
-    private fun handleOpenItem(intent: Intent?) {
-        val raw = intent ?: return
+    private fun handleOpenItem(intent: Intent?): Boolean {
+        val raw = intent ?: return false
         val itemId = raw.getLongExtra(EXTRA_OPEN_ITEM_ID, -1L)
-        if (itemId <= 0L) return
+        if (itemId <= 0L) return false
         // 消费掉这个指令，避免屏幕旋转等重建场景重复打开详情页
         raw.removeExtra(EXTRA_OPEN_ITEM_ID)
 
@@ -120,13 +131,27 @@ class MainActivity : AppCompatActivity() {
             ?: StarredWidgetProvider.snapshotItemFor(this, itemId)
         if (item == null) {
             Toast.makeText(this, "这件商品已经不在了，看看其他闲置吧", Toast.LENGTH_SHORT).show()
-            return
+            return true
         }
         MarketRepository.injectSnapshotItem(item)
         startActivity(
             Intent(this, ItemDetailActivity::class.java)
                 .putExtra(ItemDetailActivity.EXTRA_ITEM_ID, itemId)
         )
+        return true
+    }
+
+    /**
+     * 处理桌面小组件「＋ 发布」：切到发布页，并让底部导航的选中态跟上。
+     * 消费掉 extra 是为了屏幕旋转重建时不重复切换。
+     */
+    private fun handleOpenPublish(intent: Intent?) {
+        val raw = intent ?: return
+        if (!raw.getBooleanExtra(EXTRA_OPEN_PUBLISH, false)) return
+        raw.removeExtra(EXTRA_OPEN_PUBLISH)
+
+        switchTo(PublishFragment(), "发布闲置")
+        binding.bottomNav.menu.findItem(R.id.nav_publish)?.isChecked = true
     }
 
     private fun switchTo(fragment: Fragment, title: String) {
