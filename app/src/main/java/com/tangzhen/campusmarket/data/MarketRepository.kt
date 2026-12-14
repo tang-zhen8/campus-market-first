@@ -1,6 +1,7 @@
 package com.tangzhen.campusmarket.data
 
 import android.content.Context
+import android.util.Base64
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import com.tangzhen.campusmarket.data.cloud.CloudApi
@@ -259,6 +260,7 @@ object MarketRepository {
     fun addComment(itemId: Long, content: String): Boolean {
         val item = getItemById(itemId) ?: return false
         item.comments.add(Comment(nextCommentId++, currentUserName, content, now()))
+        persistUserState()
         notifyChanged()
         return true
     }
@@ -284,18 +286,30 @@ object MarketRepository {
     private const val PREFS_USER_STATE = "user_item_state"
     private const val KEY_STARRED_STATE = "starred"
     private const val KEY_FAVORITE_STATE = "favorited"
+    private const val KEY_COMMENTS_STATE = "comments"
 
-    /** 把当前收藏 / 盯盘写入 SharedPreferences（格式：id:时间戳|id:时间戳） */
+    /** 把当前收藏 / 盯盘 / 我发出的留言写入 SharedPreferences */
     private fun persistUserState() {
         val ctx = appContext ?: return
         val starred = itemList.filter { it.isStarred }
             .joinToString("|") { "${it.id}:${it.starredAt}" }
         val favorited = itemList.filter { it.isFavorited }
             .joinToString("|") { it.id.toString() }
+        // 只持久化当前用户发出的留言：内置的两条演示留言每次启动都会重建，
+        // 若一并保存，恢复时会重复出现。正文用 Base64 编码，避免分隔符冲突。
+        val comments = itemList.flatMap { item ->
+            item.comments.filter { it.user == currentUserName }.map { c ->
+                val body = Base64.encodeToString(
+                    c.content.toByteArray(Charsets.UTF_8), Base64.NO_WRAP
+                )
+                "${item.id}#${c.id}#${c.time}#$body"
+            }
+        }.joinToString("|")
         ctx.getSharedPreferences(PREFS_USER_STATE, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_STARRED_STATE, starred)
             .putString(KEY_FAVORITE_STATE, favorited)
+            .putString(KEY_COMMENTS_STATE, comments)
             .apply()
     }
 
@@ -321,6 +335,24 @@ object MarketRepository {
             ?.split("|")
             ?.forEach { entry ->
                 entry.toLongOrNull()?.let { id -> getItemById(id)?.isFavorited = true }
+            }
+
+        prefs.getString(KEY_COMMENTS_STATE, null)
+            ?.takeIf { it.isNotBlank() }
+            ?.split("|")
+            ?.forEach { entry ->
+                val parts = entry.split("#", limit = 4)
+                if (parts.size != 4) return@forEach
+                val itemId = parts[0].toLongOrNull() ?: return@forEach
+                val commentId = parts[1].toLongOrNull() ?: return@forEach
+                val body = String(Base64.decode(parts[3], Base64.NO_WRAP), Charsets.UTF_8)
+                getItemById(itemId)?.let { item ->
+                    if (item.comments.none { it.id == commentId }) {
+                        item.comments.add(Comment(commentId, currentUserName, body, parts[2]))
+                    }
+                    // 防止新留言 id 与恢复出来的旧 id 撞车
+                    nextCommentId = maxOf(nextCommentId, commentId + 1)
+                }
             }
     }
 
