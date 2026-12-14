@@ -431,9 +431,16 @@ object MarketRepository {
     /** 当前是否已经有云端商品（首页判断要不要静默触发首次网络请求） */
     fun hasCloudData(): Boolean = itemList.any { it.isFromCloud }
 
-    /** 消息页：把别人在我发布的商品下的留言汇总为消息 */
+    /**
+     * 消息页：汇总站内所有商品下的留言（留言墙），按时间倒序。
+     *
+     * 为什么不是"只取我发布的商品下的留言"？
+     *   单机演示里没有别的真实用户来给我留言，而用户自己是在浏览别人商品时留言。
+     *   若只取 getMyItems() 的留言，这个页面会永远是空的（这正是之前的 bug）。
+     *   汇总全站留言后：内置的两条预置留言直接可见，用户新留言也会立刻出现在最上面。
+     */
     fun getCommentMessages(): List<Comment> =
-        getMyItems().flatMap { it.comments }.sortedByDescending { it.time }
+        itemList.flatMap { it.comments }.sortedByDescending { it.time }
 
     /**
      * 下拉刷新：向云端发起真实网络请求（Retrofit 异步回调）

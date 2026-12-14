@@ -9,7 +9,7 @@ import com.tangzhen.campusmarket.databinding.ItemMessageBinding
 import com.tangzhen.campusmarket.model.Comment
 
 /**
- * 消息列表适配器：展示「谁在我的商品下留言了」
+ * 消息列表适配器：展示站内留言墙（谁在哪个商品下留言了）
  */
 class MessageAdapter : ListAdapter<Comment, MessageAdapter.MessageViewHolder>(DIFF) {
 
