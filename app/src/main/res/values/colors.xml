@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 主色：淡蓝，清爽干净的校园风 -->
+    <color name="primary">#6BA6DA</color>
+    <color name="primary_dark">#4C89BE</color>
+    <color name="on_primary">#FFFFFF</color>
+    <color name="primary_container">#E4F1FB</color>
+    <color name="on_primary_container">#134668</color>
+    <color name="secondary_container">#DCEBFA</color>
+    <color name="on_secondary_container">#134668</color>
+
+    <color name="surface">#FFFFFF</color>
+    <color name="page_bg">#F4F8FC</color>
+
+    <!-- 价格：柔和灰粉，不刺眼 -->
+    <color name="price">#C98698</color>
+
+    <!-- 文字层级 -->
+    <color name="text_primary">#242B33</color>
+    <color name="text_secondary">#7C8794</color>
+
+    <color name="star">#F0B24A</color>
+    <color name="tag_bg">#E4F1FB</color>
+    <color name="tag_text">#3E7EA8</color>
+
+    <!-- 校园信任标签（创新点二） -->
+    <color name="trust_bg">#E6F4EA</color>
+    <color name="trust_text">#2E7D46</color>
+
+    <!-- 盯盘图标色 -->
+    <color name="pin">#4C89BE</color>
+
+    <!-- 降价提醒（创新点五）：柔和的红，不刺眼 -->
+    <color name="price_drop">#C9736E</color>
+
+    <!-- 求购/交换角标（创新点四） -->
+    <color name="deal_buy_bg">#E4F1FB</color>
+    <color name="deal_buy_text">#3E7EA8</color>
+    <color name="deal_swap_bg">#E6F4EA</color>
+    <color name="deal_swap_text">#2E7D46</color>
+</resources>

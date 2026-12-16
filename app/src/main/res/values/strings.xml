@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">校园二手交易（基础版）</string>
+    <string name="tab_home">首页</string>
+    <string name="tab_publish">发布</string>
+    <string name="tab_message">消息</string>
+    <string name="tab_mine">我的</string>
+
+    <string name="empty_market">暂无闲置商品，下拉刷新试试</string>
+    <string name="empty_category">该分类暂无在售商品</string>
+    <string name="on_sale_count">%d 件在售</string>
+    <string name="empty_message">暂无留言消息</string>
+    <string name="my_favorites">我的收藏</string>
+    <string name="my_publishes">我的发布</string>
+
+    <string name="hint_title">商品标题</string>
+    <string name="hint_price">价格</string>
+    <string name="hint_category">分类</string>
+    <string name="hint_description">商品描述（成色、入手渠道、为何出售等）</string>
+    <string name="publish">发 布</string>
+    <string name="publish_notice">校园二手交易（无支付版）：请线下当面交易，注意安全</string>
+
+    <string name="description_header">商品描述</string>
+    <string name="comment_header">留言</string>
+    <string name="no_comment">暂无留言，来抢沙发~</string>
+    <string name="hint_comment">友善留言…</string>
+    <string name="send">发送</string>
+    <string name="favorite">收藏</string>
+
+    <!-- 桌面盯盘小组件（创新点一） -->
+    <string name="widget_header">⭐ 桌面盯盘</string>
+    <string name="widget_count">%1$d 件</string>
+    <!-- 伴生模块 P1 要求「一键快捷入口」：桌面上一步直达发布页 -->
+    <string name="widget_publish">＋ 发布</string>
+    <string name="widget_publish_desc">快捷发布闲置商品</string>
+    <string name="widget_empty_title">还没有盯盘商品</string>
+    <string name="widget_empty_hint">在商品详情页点「盯盘到桌面」\n盯着的商品降价会在这里标红</string>
+    <string name="widget_description">实时展示你盯盘中的二手商品（最多 3 件，最近盯盘的排最前），点商品可查看详情，点「＋ 发布」可直接发布闲置</string>
+    <!-- 小组件选择器里的静态预览示例 -->
+    <string name="widget_preview_count">3 件</string>
+    <string name="widget_preview_row1">高等数学 同济第七版 上册</string>
+    <string name="widget_preview_price1">¥15 ↓</string>
+    <string name="widget_preview_row2">罗技 G102 游戏鼠标</string>
+    <string name="widget_preview_price2">¥68</string>
+    <string name="widget_preview_row3">小米充电宝 10000mAh</string>
+    <string name="widget_preview_price3">¥35</string>
+    <string name="star">盯盘</string>
+
+    <!-- 快捷发布（创新点三） -->
+    <string name="quick_publish">⚡ 一键快捷发布</string>
+    <string name="quick_publish_hint">只需 2 步，3 秒上架</string>
+    <string name="quick_hint_title">卖什么？</string>
+    <string name="quick_hint_price">多少钱？</string>
+    <string name="quick_submit">3 秒上架</string>
+    <string name="quick_full_form">想写详细描述？用下面的完整表单 ↓</string>
+    <string name="quick_word_math">高数书 ¥15</string>
+    <string name="quick_word_bike">自行车 ¥150</string>
+    <string name="quick_word_lamp">台灯 ¥59</string>
+    <string name="quick_word_racket">羽毛球拍 ¥45</string>
+    <string name="quick_word_keyboard">机械键盘 ¥89</string>
+</resources>
